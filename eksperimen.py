@@ -1,26 +1,9 @@
-"""
-Eksperimen Analisis Sentimen Ulasan Produk Elektronik
-Perbaikan dari app.py Kelompok 9:
-  1. Parsing CSV yang benar (ulasan mengandung ';' dan baris baru)
-  2. Hapus duplikat & baris rusak
-  3. Split stratified (agar kelas minoritas ikut ada di data uji)
-  4. Komparasi 3 model: Logistic Regression, Linear SVM, Multinomial Naive Bayes
-  5. Penanganan ketidakseimbangan kelas (class_weight='balanced')
-  6. Eksperimen variasi fitur: unigram vs unigram+bigram, tanpa/dengan stopword
-  7. Metrik lengkap: Accuracy, Precision, Recall, F1 (macro), Confusion Matrix
-
-Install:
-pip install scikit-learn pandas numpy matplotlib seaborn joblib
-(opsional stemming: pip install Sastrawi)
-
-Jalankan:
-python eksperimen_sentimen_kelompok9.py dataset/modified_elektronik.csv
-"""
 
 import csv
 import re
 import sys
 import itertools
+
 import joblib
 import numpy as np
 import pandas as pd
@@ -31,7 +14,6 @@ import seaborn as sns
 
 from sklearn.model_selection import train_test_split
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.linear_model import LogisticRegression
 from sklearn.svm import LinearSVC
 from sklearn.naive_bayes import MultinomialNB
 from sklearn.metrics import (accuracy_score, precision_score, recall_score,
@@ -39,7 +21,8 @@ from sklearn.metrics import (accuracy_score, precision_score, recall_score,
 
 SEED = 42
 PATH = sys.argv[1] if len(sys.argv) > 1 else "dataset/modified_elektronik.csv"
-LABELS = ["Negative", "Neutral", "Positive"]
+LABELS = ["Negative", "Positive"]   # kelas Neutral sengaja dibuang
+
 
 # ---------------------------------------------------------------- 1. LOAD DATA
 def load_data(path):
@@ -56,10 +39,15 @@ def load_data(path):
             # review bisa mengandung ';', jadi gabungkan bagian tengah
             rows.append((p[0], p[1], ";".join(p[2:-2]), p[-2], p[-1].strip()))
     df = pd.DataFrame(rows, columns=["name", "category", "review", "rating", "target"])
-    df = df[df["target"].isin(LABELS)].copy()
+
+    n_neutral = (df["target"] == "Neutral").sum()
+    print(f"Ulasan Neutral dibuang: {n_neutral}")
+
+    df = df[df["target"].isin(LABELS)].copy()   # hanya Negative & Positive
     df["review"] = df["review"].astype(str).str.strip()
     df = df[df["review"].str.len() > 0]
     return df
+
 
 # ---------------------------------------------------------------- 2. PREPROCESS
 SLANG = {
@@ -71,20 +59,23 @@ SLANG = {
     "sy": "saya", "utk": "untuk", "dr": "dari", "jg": "juga", "cpt": "cepat",
     "mksh": "terima kasih", "makasih": "terima kasih", "thx": "terima kasih",
 }
+
 # stopword ringkas; kata negasi (tidak, belum, kurang, bukan) SENGAJA dipertahankan
 STOPWORDS = set("""
 yang dan di ke dari ini itu untuk pada dengan atau juga ada saya aku kami kita
 nya sih dong deh lah kok pun adalah akan oleh agar sebagai dalam
 """.split())
 
+
 def clean_text(text, remove_stop=False):
     text = str(text).lower()
-    text = re.sub(r"(.)\1{2,}", r"\1\1", text)          # 'bagusssss' -> 'baguss'
+    text = re.sub(r"(.)\1{2,}", r"\1\1", text)   # 'bagusssss' -> 'baguss'
     text = re.sub(r"[^a-z\s]", " ", text)
     words = [SLANG.get(w, w) for w in text.split()]
     if remove_stop:
         words = [w for w in words if w not in STOPWORDS]
     return " ".join(words)
+
 
 # ---------------------------------------------------------------- 3. EVALUASI
 def evaluate(y_true, y_pred):
@@ -95,19 +86,47 @@ def evaluate(y_true, y_pred):
         "F1(macro)": f1_score(y_true, y_pred, average="macro", zero_division=0),
     }
 
+
 def plot_cm(y_true, y_pred, title, fname):
     cm = confusion_matrix(y_true, y_pred, labels=LABELS)
-    plt.figure(figsize=(5.5, 4.5))
+    plt.figure(figsize=(5, 4))
     sns.heatmap(cm, annot=True, fmt="d", cmap="Blues",
                 xticklabels=LABELS, yticklabels=LABELS)
-    plt.title(title); plt.xlabel("Prediksi"); plt.ylabel("Aktual")
-    plt.tight_layout(); plt.savefig(fname, dpi=150); plt.close()
+    plt.title(title)
+    plt.xlabel("Prediksi")
+    plt.ylabel("Aktual")
+    plt.tight_layout()
+    plt.savefig(fname, dpi=150)
+    plt.close()
 
+
+def make_models():
+    """Hanya 2 model: Naive Bayes dan Linear SVM."""
+    return {
+        "Naive Bayes": MultinomialNB(alpha=0.5),
+        "Linear SVM": LinearSVC(class_weight="balanced", C=0.5, random_state=SEED),
+    }
+
+
+def top_terms(model, vec, n=10):
+    """Kata paling berpengaruh per kelas (biner), untuk SVM maupun Naive Bayes."""
+    terms = np.array(vec.get_feature_names_out())
+    classes = list(model.classes_)           # ['Negative', 'Positive']
+    if hasattr(model, "coef_"):               # Linear SVM: 1 baris bobot
+        score = model.coef_[0]                # positif -> kelas classes[1]
+    else:                                     # Naive Bayes: selisih log-probabilitas
+        score = model.feature_log_prob_[1] - model.feature_log_prob_[0]
+    pos = terms[np.argsort(score)[-n:][::-1]]
+    neg = terms[np.argsort(score)[:n]]
+    return {classes[1]: pos, classes[0]: neg}
+
+
+# ---------------------------------------------------------------- 4. MAIN
 def main():
     df = load_data(PATH)
     n_raw = len(df)
     df = df.drop_duplicates(subset="review").reset_index(drop=True)
-    print(f"Data berlabel: {n_raw} | setelah hapus duplikat: {len(df)}")
+    print(f"Data berlabel (biner): {n_raw} | setelah hapus duplikat: {len(df)}")
     print(df["target"].value_counts(), "\n")
 
     # split stratified 80:20 (dilakukan pada teks mentah)
@@ -120,19 +139,10 @@ def main():
     # skenario fitur: (ngram, stopword)
     feature_scenarios = list(itertools.product([(1, 1), (1, 2)], [False, True]))
 
-    def make_models():
-        return {
-            "Naive Bayes": MultinomialNB(alpha=0.5),
-            "Logistic Regression (balanced)": LogisticRegression(
-                max_iter=2000, class_weight="balanced", C=2.0, random_state=SEED),
-            "Linear SVM (balanced)": LinearSVC(
-                class_weight="balanced", C=0.5, random_state=SEED),
-            "Linear SVM (tanpa balancing)": LinearSVC(C=0.5, random_state=SEED),
-        }
-
     for ngram, stop in feature_scenarios:
         Xtr_txt = train_df["review"].apply(lambda t: clean_text(t, stop))
         Xte_txt = test_df["review"].apply(lambda t: clean_text(t, stop))
+
         vec = TfidfVectorizer(ngram_range=ngram, max_features=10000,
                               min_df=2, sublinear_tf=True)
         Xtr = vec.fit_transform(Xtr_txt)
@@ -142,12 +152,14 @@ def main():
             model.fit(Xtr, train_df["target"])
             ytr_pred = model.predict(Xtr)
             yte_pred = model.predict(Xte)
+
             m = evaluate(test_df["target"], yte_pred)
             m["Train Acc"] = accuracy_score(train_df["target"], ytr_pred)
             m.update({"Model": name,
                       "N-gram": f"{ngram[0]}-{ngram[1]}",
                       "Stopword": "Ya" if stop else "Tidak"})
             results.append(m)
+
             if m["F1(macro)"] > best["f1"]:
                 best = {"f1": m["F1(macro)"], "model": model, "vec": vec,
                         "stop": stop, "name": name, "ngram": ngram,
@@ -164,19 +176,16 @@ def main():
           f"stopword={best['stop']} | F1 macro={best['f1']:.4f} ===")
     print(classification_report(test_df["target"], best["pred"],
                                 labels=LABELS, zero_division=0))
+
     plot_cm(test_df["target"], best["pred"],
             f"Confusion Matrix - {best['name']}", "confusion_matrix_terbaik.png")
 
     joblib.dump({"model": best["model"], "vectorizer": best["vec"],
                  "remove_stop": best["stop"]}, "model_sentimen.joblib")
 
-    # ----- Top kata berpengaruh (jika model linear) -----
-    if hasattr(best["model"], "coef_"):
-        terms = np.array(best["vec"].get_feature_names_out())
-        for i, cls in enumerate(best["model"].classes_):
-            coefs = best["model"].coef_[i]
-            top = terms[np.argsort(coefs)[-10:][::-1]]
-            print(f"Kata teratas kelas {cls}: {', '.join(top)}")
+    # ----- Top kata berpengaruh -----
+    for cls, words in top_terms(best["model"], best["vec"]).items():
+        print(f"Kata teratas kelas {cls}: {', '.join(words)}")
 
 
 # ---------------------------------------------------------------- PREDIKSI

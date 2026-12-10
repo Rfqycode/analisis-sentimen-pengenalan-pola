@@ -11,6 +11,7 @@ st.set_page_config(page_title="Analisis Sentimen Ulasan Produk", page_icon="💬
 
 st.title("Sistem Analisis Sentimen Ulasan Produk Elektronik")
 st.write("Kelompok 9: Yusuful Mizan Syahputra, Alil Akbar, Muh Rifqy Asdar")
+st.caption("Klasifikasi biner (Positif / Negatif) dengan Linear SVM dan Naive Bayes.")
 st.markdown("---")
 
 # ---------- preprocessing (harus sama dengan skrip eksperimen) ----------
@@ -33,8 +34,8 @@ SKIP_WORDS = STOPWORDS | {"barang", "tidak", "sudah", "belum", "tapi", "karena",
                           "banget", "terima", "kasih", "saja", "aja", "dan", "ya",
                           "lagi", "mau", "bisa", "akan", "sama", "nya", "pas"}
 
-LABEL_ID = {"Positive": "Positif", "Neutral": "Netral", "Negative": "Negatif"}
-ORDER = ["Positif", "Netral", "Negatif"]
+LABEL_ID = {"Positive": "Positif", "Negative": "Negatif"}
+ORDER = ["Positif", "Negatif"]
 
 
 def clean_text(text, remove_stop=False):
@@ -53,10 +54,20 @@ def predict_batch(texts, model, vectorizer, remove_stop):
     return [LABEL_ID.get(p, p) for p in preds], cleaned
 
 
+def word_scores(model):
+    """Skor per kata untuk kelas 'Positive' (nilai negatif = condong ke 'Negative').
+    Mendukung Linear SVM (coef_) dan Naive Bayes (feature_log_prob_)."""
+    if hasattr(model, "coef_"):
+        return model.coef_[0]
+    if hasattr(model, "feature_log_prob_"):
+        return model.feature_log_prob_[1] - model.feature_log_prob_[0]
+    return None
+
+
 def top_words(cleaned_texts, n=10):
     counter = Counter()
     for t in cleaned_texts:
-        for w in set(t.split()):          # hitung per ulasan, bukan per kemunculan
+        for w in set(t.split()):  # hitung per ulasan, bukan per kemunculan
             if len(w) > 2 and w not in SKIP_WORDS:
                 counter[w] += 1
     return counter.most_common(n)
@@ -79,13 +90,12 @@ def show_summary(df_result):
     counts = df_result["Sentimen"].value_counts().reindex(ORDER, fill_value=0)
 
     st.subheader("Ringkasan Sentimen")
-    cols = st.columns(4)
+    cols = st.columns(3)
     cols[0].metric("Total ulasan", f"{total:,}".replace(",", "."))
     for col, lab in zip(cols[1:], ORDER):
         pct = counts[lab] / total * 100 if total else 0
         col.metric(lab, f"{counts[lab]:,}".replace(",", "."), f"{pct:.1f}%",
                    delta_color="off")
-
     st.bar_chart(counts.rename("Jumlah ulasan"))
 
     neg = df_result[df_result["Sentimen"] == "Negatif"]
@@ -132,30 +142,28 @@ with tab1:
     st.subheader("Uji Coba Analisis Sentimen Ulasan")
     user_input = st.text_area("Masukkan teks ulasan produk:",
                               placeholder="contoh: barang bagus, pengiriman cepat")
-
     if st.button("Analisis Sentimen"):
         if user_input.strip():
             vec = vectorizer.transform([clean_text(user_input, remove_stop)])
             pred = model.predict(vec)[0]
+
             st.markdown("---")
             st.subheader("Hasil Prediksi")
             if pred == "Positive":
                 st.success("Sentimen: Positif")
-            elif pred == "Neutral":
-                st.info("Sentimen: Netral")
             else:
                 st.error("Sentimen: Negatif")
 
-            if hasattr(model, "coef_"):
+            scores = word_scores(model)
+            if scores is not None:
                 terms = vectorizer.get_feature_names_out()
-                idx = list(model.classes_).index(pred)
-                weights = model.coef_[idx]
+                sign = 1 if pred == "Positive" else -1   # arahkan skor ke kelas hasil prediksi
                 nz = vec.nonzero()[1]
-                found = sorted(((terms[i], weights[i]) for i in nz),
+                found = sorted(((terms[i], sign * scores[i]) for i in nz),
                                key=lambda x: -x[1])[:5]
+                found = [w for w, s in found if s > 0]
                 if found:
-                    st.write("Kata yang paling mendukung hasil ini:",
-                             ", ".join(w for w, _ in found))
+                    st.write("Kata yang paling mendukung hasil ini:", ", ".join(found))
         else:
             st.warning("Silakan masukkan teks ulasan terlebih dahulu.")
 
@@ -209,10 +217,10 @@ with tab2:
     if texts:
         with st.spinner("Menganalisis ulasan..."):
             preds, cleaned = predict_batch(texts, model, vectorizer, remove_stop)
-        result = extra.copy()
-        result.insert(0, "Sentimen", preds)
-        result["_clean"] = cleaned
-        st.session_state["hasil_massal"] = result
+            result = extra.copy()
+            result.insert(0, "Sentimen", preds)
+            result["_clean"] = cleaned
+            st.session_state["hasil_massal"] = result
 
     if "hasil_massal" in st.session_state:
         st.markdown("---")
@@ -220,10 +228,10 @@ with tab2:
 
 # ---------- TAB 3: hasil eksperimen ----------
 with tab3:
-    st.subheader("Perbandingan Model")
+    st.subheader("Perbandingan Model (Linear SVM vs Naive Bayes)")
     if os.path.exists("hasil_eksperimen.csv"):
         st.dataframe(pd.read_csv("hasil_eksperimen.csv"))
-        st.caption("Metrik utama: F1(macro), karena data sangat tidak seimbang "
+        st.caption("Metrik utama: F1(macro), karena data tidak seimbang "
                    "(sebagian besar ulasan Positif).")
     else:
         st.info("hasil_eksperimen.csv belum ada.")
