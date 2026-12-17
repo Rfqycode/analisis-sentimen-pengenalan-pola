@@ -1,3 +1,4 @@
+import html
 import io
 import os
 import re
@@ -16,13 +17,47 @@ st.markdown("---")
 
 # ---------- preprocessing (harus sama dengan skrip eksperimen) ----------
 SLANG = {
-    "bgs": "bagus", "bgt": "banget", "jlk": "jelek", "ga": "tidak", "gak": "tidak",
-    "ngga": "tidak", "nggak": "tidak", "tdk": "tidak", "gk": "tidak", "g": "tidak",
-    "lelet": "lambat", "lemot": "lambat", "busuk": "buruk", "mantab": "bagus",
-    "mantap": "bagus", "blm": "belum", "sdh": "sudah", "udah": "sudah",
-    "dgn": "dengan", "yg": "yang", "tp": "tapi", "krn": "karena", "brg": "barang",
-    "sy": "saya", "utk": "untuk", "dr": "dari", "jg": "juga", "cpt": "cepat",
-    "mksh": "terima kasih", "makasih": "terima kasih", "thx": "terima kasih",
+    "bgs": "bagus",
+    "bgt": "banget",
+    "jlk": "jelek",
+    "ga": "tidak",
+    "gak": "tidak",
+    "ngga": "tidak",
+    "nggak": "tidak",
+    "tdk": "tidak",
+    "gk": "tidak",
+    "g": "tidak",
+    "blm": "belum",
+    "belom": "belum",
+    "sdh": "sudah",
+    "udah": "sudah",
+    "lelet": "lambat",
+    "lemot": "lambat",
+    "busuk": "buruk",
+    "mantab": "bagus",
+    "mantap": "bagus",
+    "mantul": "bagus",
+    "recomended": "rekomendasi",
+    "recommended": "rekomendasi",
+    "rekomen": "rekomendasi",
+    "kwalitas": "kualitas",
+    "pesen": "pesan",
+    "sampe": "sampai",
+    "nyampe": "sampai",
+    "bs": "bisa",
+    "dgn": "dengan",
+    "yg": "yang",
+    "tp": "tapi",
+    "krn": "karena",
+    "brg": "barang",
+    "sy": "saya",
+    "utk": "untuk",
+    "dr": "dari",
+    "jg": "juga",
+    "cpt": "cepat",
+    "mksh": "terima kasih",
+    "makasih": "terima kasih",
+    "thx": "terima kasih",
 }
 STOPWORDS = set("""
 yang dan di ke dari ini itu untuk pada dengan atau juga ada saya aku kami kita
@@ -32,20 +67,23 @@ nya sih dong deh lah kok pun adalah akan oleh agar sebagai dalam
 # kata umum yang tidak informatif saat menampilkan "kata keluhan teratas"
 SKIP_WORDS = STOPWORDS | {"barang", "tidak", "sudah", "belum", "tapi", "karena",
                           "banget", "terima", "kasih", "saja", "aja", "dan", "ya",
-                          "lagi", "mau", "bisa", "akan", "sama", "nya", "pas"}
+                          "lagi", "mau", "bisa", "akan", "sama", "nya", "pas", "sampai"}
 
 LABEL_ID = {"Positive": "Positif", "Negative": "Negatif"}
 ORDER = ["Positif", "Negatif"]
 
 
 def clean_text(text, remove_stop=False):
-    text = str(text).lower()
-    text = re.sub(r"(.)\1{2,}", r"\1\1", text)
-    text = re.sub(r"[^a-z\s]", " ", text)
-    words = [SLANG.get(w, w) for w in text.split()]
+    if text is None:
+        return ""
+    cleaned = html.unescape(str(text)).lower()
+    cleaned = re.sub(r"(.)\1{2,}", r"\1\1", cleaned)
+    cleaned = re.sub(r"[^a-z\s]", " ", cleaned)
+    tokens = [SLANG.get(tok, tok) for tok in cleaned.split()]
+    tokens = " ".join(tokens).split()
     if remove_stop:
-        words = [w for w in words if w not in STOPWORDS]
-    return " ".join(words)
+        tokens = [tok for tok in tokens if tok not in STOPWORDS]
+    return " ".join(tokens)
 
 
 def predict_batch(texts, model, vectorizer, remove_stop):

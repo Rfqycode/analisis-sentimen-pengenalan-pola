@@ -1,23 +1,23 @@
-
 import csv
+import html
+import itertools
 import re
 import sys
-import itertools
 
 import joblib
-import numpy as np
-import pandas as pd
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
 import seaborn as sns
-
-from sklearn.model_selection import train_test_split
 from sklearn.feature_extraction.text import TfidfVectorizer
-from sklearn.svm import LinearSVC
+from sklearn.metrics import (accuracy_score, classification_report,
+                             confusion_matrix, f1_score, precision_score,
+                             recall_score)
+from sklearn.model_selection import train_test_split
 from sklearn.naive_bayes import MultinomialNB
-from sklearn.metrics import (accuracy_score, precision_score, recall_score,
-                             f1_score, confusion_matrix, classification_report)
+from sklearn.svm import LinearSVC
 
 SEED = 42
 PATH = sys.argv[1] if len(sys.argv) > 1 else "dataset/modified_elektronik.csv"
@@ -51,13 +51,47 @@ def load_data(path):
 
 # ---------------------------------------------------------------- 2. PREPROCESS
 SLANG = {
-    "bgs": "bagus", "bgt": "banget", "jlk": "jelek", "ga": "tidak", "gak": "tidak",
-    "ngga": "tidak", "nggak": "tidak", "tdk": "tidak", "gk": "tidak", "g": "tidak",
-    "lelet": "lambat", "lemot": "lambat", "busuk": "buruk", "mantab": "bagus",
-    "mantap": "bagus", "blm": "belum", "sdh": "sudah", "udah": "sudah",
-    "dgn": "dengan", "yg": "yang", "tp": "tapi", "krn": "karena", "brg": "barang",
-    "sy": "saya", "utk": "untuk", "dr": "dari", "jg": "juga", "cpt": "cepat",
-    "mksh": "terima kasih", "makasih": "terima kasih", "thx": "terima kasih",
+    "bgs": "bagus",
+    "bgt": "banget",
+    "jlk": "jelek",
+    "ga": "tidak",
+    "gak": "tidak",
+    "ngga": "tidak",
+    "nggak": "tidak",
+    "tdk": "tidak",
+    "gk": "tidak",
+    "g": "tidak",
+    "blm": "belum",
+    "belom": "belum",
+    "sdh": "sudah",
+    "udah": "sudah",
+    "lelet": "lambat",
+    "lemot": "lambat",
+    "busuk": "buruk",
+    "mantab": "bagus",
+    "mantap": "bagus",
+    "mantul": "bagus",
+    "recomended": "rekomendasi",
+    "recommended": "rekomendasi",
+    "rekomen": "rekomendasi",
+    "kwalitas": "kualitas",
+    "pesen": "pesan",
+    "sampe": "sampai",
+    "nyampe": "sampai",
+    "bs": "bisa",
+    "dgn": "dengan",
+    "yg": "yang",
+    "tp": "tapi",
+    "krn": "karena",
+    "brg": "barang",
+    "sy": "saya",
+    "utk": "untuk",
+    "dr": "dari",
+    "jg": "juga",
+    "cpt": "cepat",
+    "mksh": "terima kasih",
+    "makasih": "terima kasih",
+    "thx": "terima kasih",
 }
 
 # stopword ringkas; kata negasi (tidak, belum, kurang, bukan) SENGAJA dipertahankan
@@ -68,13 +102,16 @@ nya sih dong deh lah kok pun adalah akan oleh agar sebagai dalam
 
 
 def clean_text(text, remove_stop=False):
-    text = str(text).lower()
-    text = re.sub(r"(.)\1{2,}", r"\1\1", text)   # 'bagusssss' -> 'baguss'
-    text = re.sub(r"[^a-z\s]", " ", text)
-    words = [SLANG.get(w, w) for w in text.split()]
+    if text is None:
+        return ""
+    cleaned = html.unescape(str(text)).lower()
+    cleaned = re.sub(r"(.)\1{2,}", r"\1\1", cleaned)   # 'bagusssss' -> 'baguss'
+    cleaned = re.sub(r"[^a-z\s]", " ", cleaned)
+    tokens = [SLANG.get(tok, tok) for tok in cleaned.split()]
+    tokens = " ".join(tokens).split()
     if remove_stop:
-        words = [w for w in words if w not in STOPWORDS]
-    return " ".join(words)
+        tokens = [tok for tok in tokens if tok not in STOPWORDS]
+    return " ".join(tokens)
 
 
 # ---------------------------------------------------------------- 3. EVALUASI
